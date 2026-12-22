@@ -4,7 +4,7 @@ set -euo pipefail
 : "${DOCKER_HUB:?DOCKER_HUB is required}"
 : "${DOCKER_HUB_PASS:?DOCKER_HUB_PASS is required}"
 
-DOCKER_USER="${DOCKER_HUB}"
+DOCKER_USER="$(printf '%s' "${DOCKER_HUB}" | tr '[:upper:]' '[:lower:]')"
 REPO_NAME="front_page_project"
 IMAGE="${DOCKER_USER}/${REPO_NAME}"
 TAG="${BUILD_NUMBER}"
