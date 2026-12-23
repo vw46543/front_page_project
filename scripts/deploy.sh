@@ -30,29 +30,20 @@ printf '%s' "$DOCKER_HUB_PASS" | docker login -u "$DOCKER_HUB" --password-stdin
 docker push "${IMAGE}:${TAG}"
 docker push "${IMAGE}:latest"
 
-echo "========== STAGE 4: COPY K8S MANIFESTS =========="
-if [ ! -d "$K8S_REL_DIR" ]; then
-  echo "ERROR: Manifest directory not found: $K8S_REL_DIR" >&2
-  exit 1
+echo "=== 4. DEPLOY & VERIFY KUBERNETES ==="
+if [ -f "/c/Users/csp/.kube/config" ]; then
+  export KUBECONFIG="/c/Users/csp/.kube/config"
+elif [ -f "${HOME}/.kube/config" ]; then
+  export KUBECONFIG="${HOME}/.kube/config"
 fi
 
-ssh "${SSH_OPTS[@]}" "$SSH_TARGET" \
-  "powershell.exe -NoProfile -NonInteractive -Command \"
-    \$ErrorActionPreference = 'Stop';
-    New-Item -ItemType Directory -Force -Path '${WIN_DEPLOY_ROOT}' | Out-Null
-  \""
+kubectl config use-context docker-desktop
+kubectl get ns "${NAMESPACE}" >/dev/null 2>&1 || kubectl create ns "${NAMESPACE}"
+kubectl apply -n "${NAMESPACE}" -f ./k8s/
 
-scp -r "${SSH_OPTS[@]}" "$K8S_REL_DIR" "${SSH_TARGET}:${WIN_DEPLOY_ROOT}/"
+DEPLOY_NAME="$(kubectl get deploy -n "${NAMESPACE}" -o jsonpath='{.items[0].metadata.name}')"
+CONTAINER_NAME="$(kubectl get deploy -n "${NAMESPACE}" "${DEPLOY_NAME}" -o jsonpath='{.spec.template.spec.containers[0].name}')"
+kubectl set image -n "${NAMESPACE}" "deployment/${DEPLOY_NAME}" "${CONTAINER_NAME}=${IMAGE}:${TAG}"
 
-echo "========== STAGE 5: KUBE DEPLOY & VERIFY =========="
-ssh "${SSH_OPTS[@]}" "$SSH_TARGET" \
-  "powershell.exe -NoProfile -NonInteractive -Command \"
-    \$ErrorActionPreference = 'Stop';
-    kubectl.exe config current-context;
-    kubectl.exe get nodes;
-    kubectl.exe create namespace ${NAMESPACE} --dry-run=client -o yaml | kubectl.exe apply -f -;
-    wsl.exe -d Ubuntu -- kubectl apply -f ${WSL_K8S_PATH} -n ${NAMESPACE};
-    kubectl.exe get deployments,pods,services -n ${NAMESPACE}
-  \""
-
-echo "========== DEPLOYMENT COMPLETED =========="
+kubectl rollout status -n "${NAMESPACE}" "deployment/${DEPLOY_NAME}" --timeout=120s
+kubectl get pods,svc -n "${NAMESPACE}" -o wide
